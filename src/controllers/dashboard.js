@@ -1,217 +1,358 @@
-import finduserbymail from "../Models/database.js";
-
-const username = JSON.parse(sessionStorage.getItem("Currentuser"));
-
-const greetings = document.getElementById("greetingName");
-const soldedispo = document.getElementById("availableBalance");
-const Revenue = document.getElementById("monthlyIncome");
-const Depenses = document.getElementById("monthlyExpenses");
-const activeCards = document.getElementById("activeCards");
-
-const Trasnfer = document.getElementById("quickTransfer");
-const quickTopup = document.getElementById("quickTopup");
-const quickRequest = document.getElementById("quickRequest");
-
-const transfSection = document.getElementById("transfer-section");
+import {
+  getbeneficiaries,
+  finduserbyaccount,
+  findbeneficiarieByid,
+  updateUserData,
+  checkcard,
+  charger
+} from "../Models/database.js";
+const user = JSON.parse(sessionStorage.getItem("currentUser"));
+// DOM elements
+const greetingName = document.getElementById("greetingName");
+const currentDate = document.getElementById("currentDate");
+const solde = document.getElementById("availableBalance");
+const incomeElement = document.getElementById("monthlyIncome");
+const expensesElement = document.getElementById("monthlyExpenses");
+const activecards = document.getElementById("activeCards");
+const transactionsList = document.getElementById("recentTransactionsList");
+const transferBtn = document.getElementById("quickTransfer");
+const rechargeBtn = document.getElementById("quickTopup");
+const transferSection = document.getElementById("transferPopup");
+const rechargeSection = document.getElementById("rechargePopup");
 const closeTransferBtn = document.getElementById("closeTransferBtn");
 const cancelTransferBtn = document.getElementById("cancelTransferBtn");
-
-const transferForm = document.getElementById("transferForm");
-
-const recentTransactionsList = document.getElementById("recentTransactionsList");
-const cardsGrid = document.getElementById("cardsGrid");
-
-const beneficiary = document.getElementById("beneficiary");
+const beneficiarySelect = document.getElementById("beneficiary");
 const sourceCard = document.getElementById("sourceCard");
+const submitTransferBtn = document.getElementById("submitTransferBtn");
+const closeRechargeBtn = document.getElementById("closeRechargeBtn");
+const cancelRechargeBtn = document.getElementById("cancelRechargeBtn");
+const submitRechargeBtn = document.getElementById("submitRechargeBtn");
 
-const currentDate = document.getElementById("currentDate");
 
-const today = new Date();
-currentDate.textContent = today.toLocaleDateString();
+const rechargeSourceCard = document.getElementById("sourceCard-recharge");
 
-greetings.textContent = username.name;
 
-function updateDashboard() {
-  soldedispo.textContent =
-    username.wallet.balance + " " + username.wallet.currency;
-
-  const debits = username.wallet.transactions.filter(
-    (t) => t.type === "debit"
-  );
-
-  const credits = username.wallet.transactions.filter(
-    (t) => t.type === "credit"
-  );
-
-  const totalRevenue = credits.reduce((t, x) => t + x.amount, 0);
-  const totalDepenses = debits.reduce((t, x) => t + x.amount, 0);
-
-  Revenue.textContent = totalRevenue + " " + username.wallet.currency;
-  Depenses.textContent = totalDepenses + " " + username.wallet.currency;
-
-  activeCards.textContent = username.wallet.cards.length;
+// Guard
+if (!user) {
+  alert("User not authenticated");
+  window.location.href = "/index.html";
 }
 
-updateDashboard();
+// Events
+transferBtn.addEventListener("click", handleTransfersection);
+rechargeBtn.addEventListener("click", handleRechargesection);
+closeTransferBtn.addEventListener("click", closeTransfer);
+cancelTransferBtn.addEventListener("click", closeTransfer);
+submitTransferBtn.addEventListener("click", handleTransfer)
+closeRechargeBtn.addEventListener("click", closeRechargesection);
+cancelRechargeBtn.addEventListener("click", closeRechargesection);
+submitRechargeBtn.addEventListener("click", handleRecharge);
 
-function loadTransactions() {
-  recentTransactionsList.innerHTML = "";
 
-  username.wallet.transactions
-    .slice()
-    .reverse()
-    .forEach((t) => {
-      const div = document.createElement("div");
 
-      div.className = "transaction-item";
 
-      div.innerHTML = `
-        <div>
-          <strong>${t.type}</strong>
-          <p>${t.date}</p>
-        </div>
 
-        <div>
-          ${t.amount} ${username.wallet.currency}
-        </div>
-      `;
+// Retrieve dashboard data
+const getDashboardData = () => {
+  const monthlyIncome = user.wallet.transactions
+    .filter(t => t.type === "credit")
+    .reduce((total, t) => total + t.amount, 0);
 
-      recentTransactionsList.appendChild(div);
+  const monthlyExpenses = user.wallet.transactions
+    .filter(t => t.type === "debit")
+    .reduce((total, t) => total + t.amount, 0);
+
+  return {
+    userName: user.name,
+    currentDate: new Date().toLocaleDateString("fr-FR"),
+    availableBalance: `${user.wallet.balance} ${user.wallet.currency}`,
+    activeCards: user.wallet.cards.length,
+    monthlyIncome: `${monthlyIncome} MAD`,
+    monthlyExpenses: `${monthlyExpenses} MAD`,
+  };
+};
+
+function renderDashboard() {
+  const dashboardData = getDashboardData();
+  if (dashboardData) {
+    greetingName.textContent = dashboardData.userName;
+    currentDate.textContent = dashboardData.currentDate;
+    solde.textContent = dashboardData.availableBalance;
+    incomeElement.textContent = dashboardData.monthlyIncome;
+    expensesElement.textContent = dashboardData.monthlyExpenses;
+    activecards.textContent = dashboardData.activeCards;
+  }
+  // Display transactions
+  transactionsList.innerHTML = "";
+  user.wallet.transactions.forEach(transaction => {
+    const transactionItem = document.createElement("div");
+    transactionItem.className = "transaction-item";
+    transactionItem.innerHTML = `
+    <div>${transaction.date}</div>
+    <div>${transaction.amount} MAD</div>
+    <div>${transaction.type}</div>
+  `;
+    transactionsList.appendChild(transactionItem);
+  });
+
+}
+renderDashboard();
+
+// Transfer popup
+function closeTransfer() {
+  transferSection.classList.remove("active");
+  document.body.classList.remove("popup-open");
+}
+
+function handleTransfersection() {
+  transferSection.classList.add("active");
+  document.body.classList.add("popup-open");
+}
+
+function handleRechargesection() {
+  rechargeSection.classList.add("active");
+  document.body.classList.add("popup-open");
+}
+
+function closeRechargesection() {
+  rechargeSection.classList.remove("active");
+  document.body.classList.remove("popup-open");
+}
+
+// Beneficiaries
+const beneficiaries = getbeneficiaries(user.id);
+
+function renderBeneficiaries() {
+  beneficiaries.forEach((beneficiary) => {
+    const option = document.createElement("option");
+    option.value = beneficiary.id;
+    option.textContent = beneficiary.name;
+    beneficiarySelect.appendChild(option);
+  });
+}
+renderBeneficiaries();
+function renderCards() {
+  user.wallet.cards.forEach((card) => {
+    const option = document.createElement("option");
+    option.value = card.numcards;
+    option.textContent = card.type + "****" + card.numcards;
+
+    sourceCard.appendChild(option);
+    rechargeSourceCard.appendChild(option);
+  });
+}
+
+renderCards();
+
+
+function checkUser(numcompte) {
+  return new Promise((resolve, reject) => {
+    console.log("Checking beneficiary account:", numcompte);
+    setTimeout(() => {
+      const destinataire = finduserbyaccount(numcompte);
+      if (destinataire) {
+        resolve(destinataire);
+      } else {
+        reject("beneficiary not found");
+      }
+    }, 2000);
+  });
+}
+
+function checkSolde(expediteur, amount) {
+  return new Promise((resolve, reject) => {
+    console.log("Checking balance for amount:", amount);
+    setTimeout(() => {
+      if (expediteur.wallet.balance >= amount) {
+        resolve("Sufficient balance");
+      } else {
+        reject("Insufficient balance");
+      }
+    }, 3000);
+  });
+}
+
+function updateSolde(expediteur, destinataire, amount) {
+  return new Promise((resolve) => {
+    console.log("Updating balance...");
+    setTimeout(() => {
+      expediteur.wallet.balance -= amount;
+      destinataire.wallet.balance += amount;
+      resolve("update balance done");
+    }, 200);
+  });
+}
+
+function addtransactions(expediteur, destinataire, amount) {
+  return new Promise((resolve) => {
+    console.log("Adding transactions...");
+    setTimeout(() => {
+      // create credit transaction
+      const credit = {
+        id: Date.now(),
+        type: "credit",
+        amount: amount,
+        date: new Date().toLocaleString(),
+        from: expediteur.name,
+      };
+      //create debit transaction
+      const debit = {
+        id: Date.now(),
+        type: "debit",
+        amount: amount,
+        date: new Date().toLocaleString(),
+        to: destinataire.name,
+      };
+      expediteur.wallet.transactions.push(debit);
+      destinataire.wallet.transactions.push(credit);
+
+      updateUserData(expediteur);
+      updateUserData(destinataire);
+      sessionStorage.setItem("currentUser", JSON.stringify(expediteur));
+
+      resolve("transaction added successfully");
+    }, 3000);
+  });
+}
+
+// **************************************transfer***************************************************//
+
+function transfer(expediteur, numcompte, amount) {
+  checkUser(numcompte) //p0
+    .then((destinataire) => {//p1
+      return checkSolde(expediteur, amount)//p2
+        .then(() =>//p3
+          destinataire
+        );
+    })
+    .then((destinataire) => {
+
+      return updateSolde(expediteur, destinataire, amount).then(
+        () => (destinataire)
+      );
+    })
+    .then((destinataire) => {
+      return addtransactions(expediteur, destinataire, amount).then(
+        () => {
+          alert(`Transfert de ${amount} réussi!`);
+          renderDashboard();
+          closeTransfer();
+        }
+      );
+
+    })
+    .catch((error) => {
+      console.log(error);
+      alert(error);
     });
 }
 
-loadTransactions();
 
-function loadCards() {
-  cardsGrid.innerHTML = "";
+function checkCardValidty(cardNumber) {
 
-  username.wallet.cards.forEach((card) => {
-    const div = document.createElement("div");
-
-    div.className = "card-item";
-
-    div.innerHTML = `
-      <div class="card-preview ${card.type}">
-        <div class="card-chip"></div>
-        <div class="card-number">**** **** **** ${card.numcards.slice(-4)}</div>
-        <div class="card-holder">${username.name}</div>
-        <div class="card-expiry">${card.expiry}</div>
-        <div class="card-type">${card.type}</div>
-      </div>
-    `;
-
-    cardsGrid.appendChild(div);
+  return new Promise((resolve, reject) => {
+    console.log("Checking card validity for card number:", cardNumber);
+    setTimeout(() => {
+      const isValid = checkcard(cardNumber, user.id);
+      if (isValid) {
+        resolve("Card is valid");
+      } else {
+        reject("Card is invalid or expired");
+      }
+    }, 2000);
   });
+
 }
 
-loadCards();
+function chargerCard(cardNumber,amount) {
+  return new Promise((resolve, reject) => {
 
-function loadBeneficiaries() {
-  username.wallet.transactions.forEach((t) => {
-    if (t.type === "credit") {
-      const option = document.createElement("option");
+    const cards = user.wallet.cards;
 
-      option.value = t.from;
-      option.textContent = t.from;
+    const card = cards.find((c) => c.numcards === cardNumber);
 
-      beneficiary.appendChild(option);
-    }
+
+    card.balance -= amount;
+    // const user = database.users.find((u) => u.id === userId)
+    user.wallet.balance += amount;
+
+
+
+
+
+    setTimeout(() => {
+
+
+
+
+
+      const done=updateUserData(user);
+
+      if (done) {
+        resolve("Card charged successfully");
+      } else {
+        reject("Failed to charge the card");
+      }
+    }, 2000);
   });
+
 }
 
-loadBeneficiaries();
-
-function loadSourceCards() {
-  username.wallet.cards.forEach((card) => {
-    const option = document.createElement("option");
-
-    option.value = card.numcards;
-    option.textContent = card.type + " **** " + card.numcards.slice(-4);
-
-    sourceCard.appendChild(option);
-  });
-}
-
-loadSourceCards();
-
-Trasnfer.addEventListener("click", () => {
-  transfSection.classList.remove("hidden");
-});
-
-function closeTransfer() {
-  transfSection.classList.add("hidden");
-  transferForm.reset();
-}
-
-closeTransferBtn.addEventListener("click", closeTransfer);
-cancelTransferBtn.addEventListener("click", closeTransfer);
-
-transferForm.addEventListener("submit", function (e) {
+function handleRecharge(e) {
   e.preventDefault();
 
-  const ben = beneficiary.value;
-  const card = sourceCard.value;
-  const amount = parseFloat(document.getElementById("amount").value);
+  const cardNumber = rechargeSourceCard.value;
+  console.log("amoutnnt:", document.getElementById("amountrecharge"));
+  const amount = Number(document.getElementById("amountrecharge").value);
 
-  if (amount > username.wallet.balance) {
-    alert("Solde insuffisant");
+  if (amount < 10 || amount > 5000) {
+    alert("Please enter a valid amount");
     return;
   }
 
-  username.wallet.balance -= amount;
+  checkCardValidty(cardNumber).
+    then(() => chargerCard(cardNumber, amount)).
+    then(() => renderDashboard()).
+    then(() => closeRechargesection()).
+    catch((error) => {
+      console.log(error);
+      alert(error);
+    });
 
-  username.wallet.transactions.push({
-    id: Date.now(),
-    type: "debit",
-    amount: amount,
-    date: new Date().toLocaleDateString(),
-    from: card,
-    to: ben
-  });
 
-  updateDashboard();
-  loadTransactions();
+  console.log("Recharge amount:", amount);
+  console.log("Selected card:", cardNumber);
+}
 
-  closeTransfer();
-});
 
-quickTopup.addEventListener("click", () => {
-  const amount = prompt("Montant à recharger");
+function handleTransfer(e) {
+  e.preventDefault();
+  const beneficiaryId = document.getElementById("beneficiary").value;
+  const beneficiaryAccount = findbeneficiarieByid(user.id, beneficiaryId).account;
+  const sourceCard = document.getElementById("sourceCard").value;
 
-  if (!amount) return;
+  const amount = Number(document.getElementById("amount").value);
 
-  username.wallet.balance += parseFloat(amount);
+  transfer(user, beneficiaryAccount, amount);
 
-  username.wallet.transactions.push({
-    id: Date.now(),
-    type: "credit",
-    amount: parseFloat(amount),
-    date: new Date().toLocaleDateString(),
-    from: "Recharge",
-    to: username.name
-  });
+}
 
-  updateDashboard();
-  loadTransactions();
-});
+/*
+    function func1(number,callback){
+        console.log("start function");
+       if(number%2===0){
+        console.log("start callback");
+        callback(number);
+        console.log("end callback");
+       }else{
+        
+       }
+       console.log("end function");
+    }
 
-quickRequest.addEventListener("click", () => {
-  const person = prompt("Demander à qui ?");
-  const amount = prompt("Montant ?");
+    function produit(number){
+        console.log("the result is : ", (number*number));
+    }
 
-  if (!person || !amount) return;
-
-  username.wallet.balance += parseFloat(amount);
-
-  username.wallet.transactions.push({
-    id: Date.now(),
-    type: "credit",
-    amount: parseFloat(amount),
-    date: new Date().toLocaleDateString(),
-    from: person,
-    to: username.name
-  });
-
-  updateDashboard();
-  loadTransactions();
-});
+    func1(4,produit);
+    */
